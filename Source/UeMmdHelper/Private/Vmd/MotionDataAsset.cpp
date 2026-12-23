@@ -9,6 +9,8 @@
 #include "MovieSceneSection.h"
 #include "SequencerCurveEditorObject.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "Rigs/RigHierarchy.h"
+#include "Rigs/RigHierarchyElementDefines.h"
 
 
 
@@ -487,13 +489,14 @@ void UMotionDataAsset::InitMorphMapping()
 
 FName GetSafeControlRigName(const FString& ControlKeyRaw, const TSet<FName>& ControlNames)
 {
-    const FName& SanitizedName = URigHierarchy::GetSanitizedName(FName(*ControlKeyRaw));
-    FName TsSafeName = SanitizedName;
+    FRigName TsRigName = FRigName(ControlKeyRaw);
+    URigHierarchy::SanitizeName(TsRigName);
+    FName TsSafeName = TsRigName.GetFName();
 
     int32 TdNameTryCnt = 0;
     while (ControlNames.Contains(TsSafeName))
     {
-        TsSafeName = *FString::Printf(TEXT("%s_%d"), *SanitizedName.ToString(), TdNameTryCnt);
+        TsSafeName = *FString::Printf(TEXT("%s_%d"), *TsSafeName.ToString(), TdNameTryCnt);
         ++TdNameTryCnt;
     };
 
@@ -680,6 +683,17 @@ void UMotionDataAsset::PushMorphDataToLevelSequencer()
         return;
     }
 
+    const URigHierarchy* TpRigHierarchy = TpControlRig->GetHierarchy();
+    if (!TpRigHierarchy)
+    {
+        UE_LOG(LogMmdHelper, Warning, TEXT("UMotionDataAsset::PushMorphDataToLevelSequencer: Bad GetHierarchy, ptr=(%p(%s) class=%s"),
+            TpControlRig,
+            *GetFullNameSafe(TpControlRig),
+            *GetFullNameSafe(TpControlRig->GetClass())
+        );
+        return;
+    }
+
     UE_LOG(LogMmdHelper, Log, TEXT("UMotionDataAsset::PushMorphDataToLevelSequencer: Control rig=(%p)%s"), TpControlRig, *GetFullNameSafe(TpControlRig));
 
     const TArray<UMovieSceneSection*>& TrCrSections = TpControlRigTrack->GetAllSections();
@@ -783,11 +797,12 @@ void UMotionDataAsset::PushMorphDataToLevelSequencer()
         const int32 ChannelIndex = pChannelIndex->ChannelIndex;
 
         /** Check if rig type matches */
-        if (ControlElement->Settings.ControlType != ERigControlType::Float)
+        const FRigControlSettings& TrCrRigSetting = TpRigHierarchy->GetControlSettings(ControlElement->GetKey());
+        if (TrCrRigSetting.ControlType != ERigControlType::Float)
         {
             UE_LOG(LogMmdHelper, Warning, TEXT("UMotionDataAsset::PushMorphDataToLevelSequencer:(Push) Control type fail, name=%s val=%d"),
                 *IterPair.ControlName.ToString(),
-                (int32)ControlElement->Settings.ControlType
+                (int32)TrCrRigSetting.ControlType
             );
             continue;
         }
